@@ -37,6 +37,13 @@ button:disabled{opacity:.5}
 .token h3{font-size:16px;margin-bottom:8px}
 .token p{color:#aaa;font-size:13px;margin:7px 0;overflow-wrap:anywhere}
 .token a{display:inline-block;color:#a78bfa;margin-top:12px;font-size:13px;text-decoration:none}
+.token .chart-btn{display:block;width:100%;margin-top:12px;background:#16a34a;padding:11px}
+.chart-wrap{background:#111827;border:1px solid #263044;border-radius:12px;padding:14px;margin-top:15px}
+.chart-frame{width:100%;height:520px;border:0;border-radius:8px;background:#080b12}
+.chart-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chart-actions button{padding:9px 13px;background:#263044}
+.chart-actions button.active{background:#8b5cf6}
+.social-links a{display:inline-block;margin:7px 10px 0 0;color:#a78bfa;text-decoration:none;font-size:13px}
 .tool-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:13px}
 .tool h3{color:#a78bfa;margin-bottom:10px}
 .tool p{color:#aaa;font-size:14px;line-height:1.6}
@@ -79,6 +86,13 @@ footer{text-align:center;padding:30px;color:#888;border-top:1px solid #263044;ma
 </div>
 <p class="status" id="dexStatus">Search for a token to begin.</p>
 <div class="results" id="dexResults"></div>
+<div class="chart-wrap" id="tokenChart" style="display:none">
+<h2 class="heading" id="chartTitle">📊 Token Price Chart</h2>
+<p class="status" id="chartMeta">Select a token to view its chart.</p>
+<div class="chart-actions" id="chartIntervals"><button class="active" data-interval="5">5m</button><button data-interval="15">15m</button><button data-interval="60">1H</button><button data-interval="240">4H</button><button data-interval="1D">1D</button></div>
+<iframe class="chart-frame" id="chartFrame" title="Live token candlestick chart" loading="lazy" referrerpolicy="origin"></iframe>
+<div class="cards" style="margin-top:12px"><div class="card"><small>24h Buy Transactions</small><h2 class="green" id="chartBuys">—</h2></div><div class="card"><small>24h Sell Transactions</small><h2 class="red" id="chartSells">—</h2></div><div class="card"><small>24h Volume</small><h2 id="chartVolume">—</h2></div></div>
+<div class="social-links" id="chartSocials"></div></div>
 </section>
 
 <section class="container" id="trending">
@@ -197,6 +211,7 @@ return `<article class="token">
 <p>24h Volume: $${compact(p.volume?.h24)}</p>
 <p class="${change>=0?"green":"red"}">24h Change: ${change.toFixed(2)}%</p>
 <p>DEX: ${safe(p.dexId)}</p>
+<button class="chart-btn" onclick="showTokenChartByAddress(&quot;${safe(p.pairAddress)}&quot;)">📈 View Live Chart</button>
 <a href="${safe(p.url)}" target="_blank" rel="noopener noreferrer">Open DexScreener ↗</a>
 </article>`;
 }).join("");
@@ -223,6 +238,7 @@ return `<article class="token">
 <p>24h Volume: ${compact(p.volume?.h24)}</p>
 <p class="${change>=0?"green":"red"}">24h Change: ${change>=0?"+":""}${change.toFixed(2)}%</p>
 <p>DEX: ${safe(p.dexId||"—")}</p>
+<button class="chart-btn" onclick="showTokenChartByAddress(&quot;${safe(p.pairAddress)}&quot;)">📈 View Live Chart</button>
 <a href="${safe(p.url||"#")}" target="_blank" rel="noopener noreferrer">Open DexScreener ↗</a>
 </article>`;
 }
@@ -282,6 +298,15 @@ ms.textContent="Gainers/Losers data unavailable right now. Please refresh and tr
 }
 }
 
+let activeChartPair=null;
+async function showTokenChartByAddress(address){try{const r=await fetch("https://api.dexscreener.com/latest/dex/pairs/solana/"+encodeURIComponent(address));if(!r.ok)throw Error("Pair unavailable");const d=await r.json();const p=(d.pairs||[])[0];if(!p)throw Error("Pair not found");activeChartPair=p;
+const box=document.getElementById("tokenChart");box.style.display="block";const t=p.baseToken||{};document.getElementById("chartTitle").textContent="📊 "+(t.name||"Token")+" ("+(t.symbol||"—")+") Price Chart";document.getElementById("chartMeta").textContent="Pair: "+p.pairAddress+" • DEX: "+(p.dexId||"Solana");
+document.getElementById("chartBuys").textContent=compact(p.txns?.h24?.buys);document.getElementById("chartSells").textContent=compact(p.txns?.h24?.sells);document.getElementById("chartVolume").textContent=money(p.volume?.h24);loadChartFrame("5");
+const links=[];(p.info?.websites||[]).forEach(x=>{if(x.url)links.push({name:x.label||"Website",url:x.url})});(p.info?.socials||[]).forEach(x=>{if(x.url)links.push({name:x.type||"Social",url:x.url})});
+document.getElementById("chartSocials").innerHTML=links.length?"<b>Official links:</b> "+links.map(x=>"<a href=\\""+safe(x.url)+"\\" target=\\"_blank\\">"+safe(x.name)+" ↗</a>").join(""):"<p class=\\"muted\\">No Telegram, X or website links supplied by DexScreener for this pair.</p>";box.scrollIntoView({behavior:"smooth",block:"start"});
+}catch(e){alert("Unable to load this token chart. Please try again.");}}
+function loadChartFrame(interval){if(!activeChartPair)return;document.querySelectorAll("#chartIntervals button").forEach(b=>b.classList.toggle("active",b.dataset.interval===interval));document.getElementById("chartFrame").src="https://dexscreener.com/solana/"+encodeURIComponent(activeChartPair.pairAddress)+"?embed=1&theme=dark&trades=0&info=0&interval="+encodeURIComponent(interval);}
+document.getElementById("chartIntervals").addEventListener("click",e=>{const b=e.target.closest("button[data-interval]");if(b)loadChartFrame(b.dataset.interval)});
 async function rpc(method,params){
 const r=await fetch("https://api.mainnet-beta.solana.com",{
 method:"POST",
