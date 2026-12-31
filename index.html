@@ -89,7 +89,7 @@ footer{text-align:center;padding:30px;color:#888;border-top:1px solid #263044;ma
 <div class="chart-wrap" id="tokenChart" style="display:none">
 <h2 class="heading" id="chartTitle">📊 Token Price Chart</h2>
 <p class="status" id="chartMeta">Select a token to view its chart.</p>
-<div class="chart-actions" id="chartIntervals"><button class="active" data-interval="5">5m</button><button data-interval="15">15m</button><button data-interval="60">1H</button><button data-interval="240">4H</button><button data-interval="1D">1D</button></div>
+<div class="chart-actions" id="chartIntervals"><button class="active" data-interval="5">5m</button><button data-interval="15">15m</button><button data-interval="60">1H</button><button data-interval="240">4H</button><button data-interval="1440">1D</button></div>
 <iframe class="chart-frame" id="chartFrame" title="Live token candlestick chart" loading="lazy" referrerpolicy="origin"></iframe>
 <div class="cards" style="margin-top:12px"><div class="card"><small>24h Buy Transactions</small><h2 class="green" id="chartBuys">—</h2></div><div class="card"><small>24h Sell Transactions</small><h2 class="red" id="chartSells">—</h2></div><div class="card"><small>24h Volume</small><h2 id="chartVolume">—</h2></div></div>
 <div class="social-links" id="chartSocials"></div></div>
@@ -305,7 +305,7 @@ document.getElementById("chartBuys").textContent=compact(p.txns?.h24?.buys);docu
 const links=[];(p.info?.websites||[]).forEach(x=>{if(x.url)links.push({name:x.label||"Website",url:x.url})});(p.info?.socials||[]).forEach(x=>{if(x.url)links.push({name:x.type||"Social",url:x.url})});
 document.getElementById("chartSocials").innerHTML=links.length?"<b>Official links:</b> "+links.map(x=>"<a href=\\""+safe(x.url)+"\\" target=\\"_blank\\">"+safe(x.name)+" ↗</a>").join(""):"<p class=\\"muted\\">No Telegram, X or website links supplied by DexScreener for this pair.</p>";box.scrollIntoView({behavior:"smooth",block:"start"});
 }catch(e){alert("Unable to load this token chart. Please try again.");}}
-function loadChartFrame(interval){if(!activeChartPair)return;document.querySelectorAll("#chartIntervals button").forEach(b=>b.classList.toggle("active",b.dataset.interval===interval));document.getElementById("chartFrame").src="https://dexscreener.com/solana/"+encodeURIComponent(activeChartPair.pairAddress)+"?embed=1&theme=dark&trades=0&info=0&interval="+encodeURIComponent(interval);}
+function loadChartFrame(interval){if(!activeChartPair)return;document.querySelectorAll("#chartIntervals button").forEach(b=>b.classList.toggle("active",b.dataset.interval===interval));document.getElementById("chartFrame").src="https://dexscreener.com/solana/"+encodeURIComponent(activeChartPair.pairAddress)+"?embed=1&loadChartSettings=0&trades=0&info=0&chartLeftToolbar=0&chartTheme=dark&theme=dark&chartStyle=1&chartType=price&interval="+encodeURIComponent(interval);}
 document.getElementById("chartIntervals").addEventListener("click",e=>{const b=e.target.closest("button[data-interval]");if(b)loadChartFrame(b.dataset.interval)});
 async function rpc(method,params){
 const r=await fetch("https://api.mainnet-beta.solana.com",{
