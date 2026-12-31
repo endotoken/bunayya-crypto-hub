@@ -243,15 +243,24 @@ return `<article class="token">
 </article>`;
 }
 
+async function fetchJson(url,timeoutMs=15000){
+const controller=new AbortController();
+const timer=setTimeout(()=>controller.abort(),timeoutMs);
+try{
+const r=await fetch(url,{signal:controller.signal,cache:"no-store"});
+if(!r.ok)throw Error("HTTP "+r.status);
+return await r.json();
+}catch(e){
+if(e.name==="AbortError")throw Error("Request timed out");
+throw e;
+}finally{clearTimeout(timer);}
+}
+
 async function fetchSolanaPairs(addresses){
 const unique=[...new Set(addresses.filter(Boolean))].slice(0,30);
 const batches=[];
 for(let i=0;i<unique.length;i+=10)batches.push(unique.slice(i,i+10));
-const responses=await Promise.all(batches.map(async batch=>{
-const r=await fetch("https://api.dexscreener.com/tokens/v1/solana/"+batch.join(","));
-if(!r.ok)throw Error("Pair data unavailable");
-return r.json();
-}));
+const responses=await Promise.all(batches.map(batch=>fetchJson("https://api.dexscreener.com/tokens/v1/solana/"+batch.join(","))));
 return responses.flat().filter(p=>p.chainId==="solana");
 }
 
@@ -266,36 +275,41 @@ if(!previous||(Number(p.liquidity?.usd)||0)>(Number(previous.liquidity?.usd)||0)
 return [...map.values()];
 }
 
-async function loadDiscovery(){
-const ts=document.getElementById("trendingStatus");
-const ms=document.getElementById("moversStatus");
+async function loadTrending(){
+const status=document.getElementById("trendingStatus");
+status.textContent="Loading trending tokens...";
 try{
-const [profileRes,boostRes]=await Promise.all([
-fetch("https://api.dexscreener.com/token-profiles/latest/v1"),
-fetch("https://api.dexscreener.com/token-boosts/top/v1")
-]);
-if(!profileRes.ok||!boostRes.ok)throw Error("Discovery endpoints unavailable");
-const [profiles,boosts]=await Promise.all([profileRes.json(),boostRes.json()]);
+const profiles=await fetchJson("https://api.dexscreener.com/token-profiles/latest/v1");
 const profileTokens=(profiles||[]).filter(x=>x.chainId==="solana").slice(0,20);
+const pairs=await fetchSolanaPairs(profileTokens.map(x=>x.tokenAddress));
+const trending=onePairPerToken(pairs).sort((a,b)=>(Number(b.volume?.h24)||0)-(Number(a.volume?.h24)||0)).slice(0,12);
+document.getElementById("trendingResults").innerHTML=trending.length?trending.map(discoveryTokenCard).join(""):"<p class='muted'>No live Solana pairs found right now.</p>";
+status.textContent="Showing "+trending.length+" recently profiled Solana tokens.";
+}catch(e){
+status.textContent="Trending unavailable: "+(e.message||"API/network error")+". Tap refresh or try again later.";
+}
+}
+
+async function loadMovers(){
+const status=document.getElementById("moversStatus");
+status.textContent="Loading market movers...";
+try{
+const boosts=await fetchJson("https://api.dexscreener.com/token-boosts/top/v1");
 const boostedTokens=(boosts||[]).filter(x=>x.chainId==="solana").slice(0,30);
-const [profilePairs,boostPairs]=await Promise.all([
-fetchSolanaPairs(profileTokens.map(x=>x.tokenAddress)),
-fetchSolanaPairs(boostedTokens.map(x=>x.tokenAddress))
-]);
-const trending=onePairPerToken(profilePairs)
-.sort((a,b)=>(Number(b.volume?.h24)||0)-(Number(a.volume?.h24)||0)).slice(0,12);
-document.getElementById("trendingResults").innerHTML=trending.length?trending.map(discoveryTokenCard).join(""):"<p class='muted'>No live pairs found for recently profiled tokens.</p>";
-ts.textContent="Showing "+trending.length+" recently profiled Solana tokens, sorted by 24h volume.";
-const movers=onePairPerToken(boostPairs).filter(p=>Number.isFinite(Number(p.priceChange?.h24)));
+const pairs=await fetchSolanaPairs(boostedTokens.map(x=>x.tokenAddress));
+const movers=onePairPerToken(pairs).filter(p=>Number.isFinite(Number(p.priceChange?.h24)));
 const gainers=[...movers].sort((a,b)=>Number(b.priceChange.h24)-Number(a.priceChange.h24)).slice(0,6);
 const losers=[...movers].sort((a,b)=>Number(a.priceChange.h24)-Number(b.priceChange.h24)).slice(0,6);
 const combined=[...gainers,...losers.filter(p=>!gainers.some(g=>g.baseToken.address===p.baseToken.address))];
 document.getElementById("moversResults").innerHTML=combined.length?combined.map(discoveryTokenCard).join(""):"<p class='muted'>No 24-hour price-change data available right now.</p>";
-ms.textContent="Top gainers and losers among DexScreener's top boosted Solana tokens; not the entire market.";
+status.textContent="Top gainers and losers among DexScreener's top boosted Solana tokens; not the entire market.";
 }catch(e){
-ts.textContent="Trending data unavailable right now. Please refresh and try again.";
-ms.textContent="Gainers/Losers data unavailable right now. Please refresh and try again.";
+status.textContent="Market movers unavailable: "+(e.message||"API/network error")+". Tap refresh or try again later.";
 }
+}
+
+async function loadDiscovery(){
+await Promise.allSettled([loadTrending(),loadMovers()]);
 }
 
 let activeChartPair=null;
