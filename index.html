@@ -53,6 +53,8 @@ footer{text-align:center;padding:30px;color:#888;border-top:1px solid #263044;ma
 <a href="#market">Market</a>
 <a href="#dex">DEX Scanner</a>
 <a href="#wallet">Wallet</a>
+<a href="#trending">Trending</a>
+<a href="#movers">Gainers/Losers</a>
 <a href="#tools">Tools</a>
 </nav>
 </header>
@@ -79,6 +81,20 @@ footer{text-align:center;padding:30px;color:#888;border-top:1px solid #263044;ma
 <div class="results" id="dexResults"></div>
 </section>
 
+<section class="container" id="trending">
+<h2 class="heading">📈 Trending Solana Tokens</h2>
+<p class="muted">Recently profiled Solana tokens with live pair data.</p>
+<p class="status" id="trendingStatus">Loading trending tokens...</p>
+<div class="results" id="trendingResults"></div>
+</section>
+
+<section class="container" id="movers">
+<h2 class="heading">🚀 Top Gainers &amp; Losers</h2>
+<p class="muted">Top boosted Solana tokens ranked by reported 24-hour price change.</p>
+<p class="status" id="moversStatus">Loading market movers...</p>
+<div class="results" id="moversResults"></div>
+</section>
+
 <section class="container" id="wallet">
 <h2 class="heading">👛 Solana Wallet Tracker</h2>
 <p class="muted">Enter a public Solana wallet address to inspect its balance and recent activity.</p>
@@ -96,10 +112,9 @@ footer{text-align:center;padding:30px;color:#888;border-top:1px solid #263044;ma
 <div class="tool-grid">
 <div class="tool"><h3>📊 Market Tracker</h3><p>Explore cryptocurrency prices and market data.</p></div>
 <div class="tool"><h3>🔥 Solana DEX Scanner</h3><p>Discover tokens, liquidity and trading volume.</p></div>
-<div class="tool"><h3>📰 Crypto News</h3><p>Stay updated with crypto developments.</p></div>
 <div class="tool"><h3>👛 Wallet Tracker</h3><p>Explore public Solana wallet activity.</p></div>
-<div class="tool"><h3>🤖 Bunayya AI</h3><p>Your crypto learning assistant.</p></div>
-<div class="tool"><h3>🎓 Crypto Academy</h3><p>Learn blockchain and cryptocurrency.</p></div>
+<div class="tool"><h3>📈 Trending Tokens</h3><p>Discover recently profiled Solana tokens.</p></div>
+<div class="tool"><h3>🚀 Top Gainers &amp; Losers</h3><p>Track top 24-hour movers among boosted Solana tokens.</p></div>
 </div>
 </section>
 
@@ -197,6 +212,76 @@ document.getElementById("tokenSearch").addEventListener("keydown",e=>{
 if(e.key==="Enter")searchTokens();
 });
 
+
+function discoveryTokenCard(p){
+const token=p.baseToken||{};
+const change=Number(p.priceChange?.h24||0);
+return `<article class="token">
+<h3>${safe(token.name||"Unknown")} (${safe(token.symbol||"—")})</h3>
+<p>Price: <b>${money(p.priceUsd)}</b></p>
+<p>Liquidity: ${compact(p.liquidity?.usd)}</p>
+<p>24h Volume: ${compact(p.volume?.h24)}</p>
+<p class="${change>=0?"green":"red"}">24h Change: ${change>=0?"+":""}${change.toFixed(2)}%</p>
+<p>DEX: ${safe(p.dexId||"—")}</p>
+<a href="${safe(p.url||"#")}" target="_blank" rel="noopener noreferrer">Open DexScreener ↗</a>
+</article>`;
+}
+
+async function fetchSolanaPairs(addresses){
+const unique=[...new Set(addresses.filter(Boolean))].slice(0,30);
+const batches=[];
+for(let i=0;i<unique.length;i+=10)batches.push(unique.slice(i,i+10));
+const responses=await Promise.all(batches.map(async batch=>{
+const r=await fetch("https://api.dexscreener.com/tokens/v1/solana/"+batch.join(","));
+if(!r.ok)throw Error("Pair data unavailable");
+return r.json();
+}));
+return responses.flat().filter(p=>p.chainId==="solana");
+}
+
+function onePairPerToken(pairs){
+const map=new Map();
+for(const p of pairs){
+const address=p.baseToken?.address;
+if(!address)continue;
+const previous=map.get(address);
+if(!previous||(Number(p.liquidity?.usd)||0)>(Number(previous.liquidity?.usd)||0))map.set(address,p);
+}
+return [...map.values()];
+}
+
+async function loadDiscovery(){
+const ts=document.getElementById("trendingStatus");
+const ms=document.getElementById("moversStatus");
+try{
+const [profileRes,boostRes]=await Promise.all([
+fetch("https://api.dexscreener.com/token-profiles/latest/v1"),
+fetch("https://api.dexscreener.com/token-boosts/top/v1")
+]);
+if(!profileRes.ok||!boostRes.ok)throw Error("Discovery endpoints unavailable");
+const [profiles,boosts]=await Promise.all([profileRes.json(),boostRes.json()]);
+const profileTokens=(profiles||[]).filter(x=>x.chainId==="solana").slice(0,20);
+const boostedTokens=(boosts||[]).filter(x=>x.chainId==="solana").slice(0,30);
+const [profilePairs,boostPairs]=await Promise.all([
+fetchSolanaPairs(profileTokens.map(x=>x.tokenAddress)),
+fetchSolanaPairs(boostedTokens.map(x=>x.tokenAddress))
+]);
+const trending=onePairPerToken(profilePairs)
+.sort((a,b)=>(Number(b.volume?.h24)||0)-(Number(a.volume?.h24)||0)).slice(0,12);
+document.getElementById("trendingResults").innerHTML=trending.length?trending.map(discoveryTokenCard).join(""):"<p class='muted'>No live pairs found for recently profiled tokens.</p>";
+ts.textContent="Showing "+trending.length+" recently profiled Solana tokens, sorted by 24h volume.";
+const movers=onePairPerToken(boostPairs).filter(p=>Number.isFinite(Number(p.priceChange?.h24)));
+const gainers=[...movers].sort((a,b)=>Number(b.priceChange.h24)-Number(a.priceChange.h24)).slice(0,6);
+const losers=[...movers].sort((a,b)=>Number(a.priceChange.h24)-Number(b.priceChange.h24)).slice(0,6);
+const combined=[...gainers,...losers.filter(p=>!gainers.some(g=>g.baseToken.address===p.baseToken.address))];
+document.getElementById("moversResults").innerHTML=combined.length?combined.map(discoveryTokenCard).join(""):"<p class='muted'>No 24-hour price-change data available right now.</p>";
+ms.textContent="Top gainers and losers among DexScreener's top boosted Solana tokens; not the entire market.";
+}catch(e){
+ts.textContent="Trending data unavailable right now. Please refresh and try again.";
+ms.textContent="Gainers/Losers data unavailable right now. Please refresh and try again.";
+}
+}
+
 async function rpc(method,params){
 const r=await fetch("https://api.mainnet-beta.solana.com",{
 method:"POST",
@@ -261,7 +346,9 @@ if(e.key==="Enter")trackWallet();
 });
 
 loadMarket();
+loadDiscovery();
 setInterval(loadMarket,60000);
+setInterval(loadDiscovery,120000);
 </script>
 </body>
 </html>
